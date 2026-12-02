@@ -1,8 +1,8 @@
 /*! codem-isoboxer v0.3.10 https://github.com/madebyhiro/codem-isoboxer/blob/master/LICENSE.txt */
 var ISOBoxer = {};
 
-ISOBoxer.parseBuffer = function(arrayBuffer) {
-  return new ISOFile(arrayBuffer).parse();
+ISOBoxer.parseBuffer = function(arrayBuffer, options) {
+  return new ISOFile(arrayBuffer, options).parse();
 };
 
 ISOBoxer.addBoxProcessor = function(type, parser) {
@@ -166,11 +166,15 @@ ISOBoxer.Cursor = function(initialOffset) {
   this.offset = (typeof initialOffset == 'undefined' ? 0 : initialOffset);
 };
 
-var ISOFile = function(arrayBuffer) {
+var ISOFile = function(arrayBuffer, options) {
   this._cursor = new ISOBoxer.Cursor();
   this.boxes = [];
   if (arrayBuffer) {
     this._raw = new DataView(arrayBuffer);
+  }
+  if (options) {
+    if (typeof options.maxEmptyEntryCount === 'number') this._maxEmptyEntryCount = options.maxEmptyEntryCount;
+    this._skipEmptyEntryCountCheck = options.skipEmptyEntryCountCheck === true;
   }
 };
 
@@ -187,6 +191,7 @@ ISOFile.prototype.fetchAll = function(type, returnEarly) {
 
 ISOFile.prototype.parse = function() {
   this._cursor.offset = 0;
+  this._emptyEntryCount = 0;
   this.boxes = [];
   while (this._cursor.offset < this._raw.byteLength) {
     var box = ISOBox.parse(this);
@@ -289,9 +294,31 @@ ISOBox.prototype._procFullBox = function() {
   this._procField('flags', 'uint', 24);
 };
 
-ISOBox.prototype._procEntries = function(name, length, fn) {
+// Guard against bogus entry counts. Entries without data (bytesPerEntry 0) can't be checked against the box size,
+// so they share a file wide limit instead.
+ISOBox.prototype._checkEntryCount = function(name, length, bytesPerEntry) {
+  var root = this._root;
+  var remaining = this._raw.byteLength - (this._cursor.offset - this._offset);
+  var limit;
+
+  if (bytesPerEntry > 0) {
+    limit = Math.floor(remaining / bytesPerEntry);
+  } else {
+    if (root._skipEmptyEntryCountCheck) return;
+    limit = root._maxEmptyEntryCount >= 0 ? root._maxEmptyEntryCount : this._raw.buffer.byteLength;
+    limit -= root._emptyEntryCount;
+    root._emptyEntryCount += length;
+  }
+
+  if (length > limit) {
+    throw new Error('Too many entries for \'' + name + '\' in \'' + this.type + '\' box: ' + length);
+  }
+};
+
+ISOBox.prototype._procEntries = function(name, length, fn, bytesPerEntry) {
   var i;
   if (this._parsing) {
+    this._checkEntryCount(name, length, bytesPerEntry);
     this[name] = [];
     for (i = 0; i < length; i++) {
       this[name].push({});
@@ -305,9 +332,10 @@ ISOBox.prototype._procEntries = function(name, length, fn) {
   }
 };
 
-ISOBox.prototype._procSubEntries = function(entry, name, length, fn) {
+ISOBox.prototype._procSubEntries = function(entry, name, length, fn, bytesPerEntry) {
   var i;
   if (this._parsing) {
+    this._checkEntryCount(name, length, bytesPerEntry);
     entry[name] = [];
     for (i = 0; i < length; i++) {
       entry[name].push({});
@@ -333,6 +361,8 @@ ISOBox.prototype._procEntryField = function (entry, name, type, size) {
 ISOBox.prototype._procSubBoxes = function(name, length) {
   var i;
   if (this._parsing) {
+    // a box header is at least 8 bytes
+    this._checkEntryCount(name, length, 8);
     this[name] = [];
     for (i = 0; i < length; i++) {
       this[name].push(ISOBox.parse(this));
@@ -831,7 +861,7 @@ ISOBox.prototype._boxProcessors['ctts'] = function() {
   this._procEntries('entries', this.entry_count, function(entry) {
     this._procEntryField(entry, 'sample_count', 'uint', 32);
     this._procEntryField(entry, 'sample_offset', (this.version === 1) ? 'int' : 'uint', 32);
-  });
+  }, 8);
 };
 
 // ISO/IEC 14496-12:2012 - 8.7.2 Data Reference Box
@@ -856,7 +886,7 @@ ISOBox.prototype._boxProcessors['elst'] = function() {
     this._procEntryField(entry, 'media_time',           'int',  (this.version === 1) ? 64 : 32);
     this._procEntryField(entry, 'media_rate_integer',   'int',  16);
     this._procEntryField(entry, 'media_rate_fraction',  'int',  16);
-  });
+  }, (this.version === 1) ? 20 : 12);
 };
 
 // ISO/IEC 23009-1:2014 - 5.10.3.3 Event Message Box
@@ -1039,7 +1069,7 @@ ISOBox.prototype._boxProcessors['prsl'] = function() {
   this._procField('num_entities_in_group', 'uint', 32);
   this._procEntries('entities', this.num_entities_in_group, function(entry) {
     this._procEntryField(entry, 'entity_id', 'uint', 32);
-  });
+  }, 4);
   if (this.flags & 0x1000) this._procField('preselection_tag', 'utf8string');
   if (this.flags & 0x2000) this._procField('selection_priority', 'uint', 8);
   if (this.flags & 0x4000) this._procField('interleaving_tag', 'utf8string');
@@ -1105,7 +1135,7 @@ ISOBox.prototype._boxProcessors['sidx'] = function() {
       entry.SAP_type = (entry.sap >> 28) & 0x00000007;
       entry.SAP_delta_time = (entry.sap  & 0x0FFFFFFF);
     }
-  });
+  }, 12);
 };
 
 // ISO/IEC 14496-12:2012 - 8.4.5.3 Sound Media Header Box
@@ -1124,8 +1154,8 @@ ISOBox.prototype._boxProcessors['ssix'] = function() {
     this._procSubEntries(subsegment, 'ranges', subsegment.ranges_count, function(range) {
       this._procEntryField(range, 'level', 'uint', 8);
       this._procEntryField(range, 'range_size', 'uint', 24);
-    });
-  });
+    }, 4);
+  }, 4);
 };
 
 // ISO/IEC 14496-12:2012 - 8.5.2 Sample Description Box
@@ -1147,7 +1177,7 @@ ISOBox.prototype._boxProcessors['stts'] = function() {
   this._procEntries('entries', this.entry_count, function(entry) {
     this._procEntryField(entry, 'sample_count', 'uint', 32);
     this._procEntryField(entry, 'sample_delta', 'uint', 32);
-  });
+  }, 8);
 };
 
 // ISO/IEC 14496-12:2015 - 8.7.7 Sub-Sample Information Box
@@ -1162,8 +1192,8 @@ ISOBox.prototype._boxProcessors['subs'] = function () {
       this._procEntryField(subsample, 'subsample_priority', 'uint', 8);
       this._procEntryField(subsample, 'discardable', 'uint', 8);
       this._procEntryField(subsample, 'codec_specific_parameters', 'uint', 32);
-    });
-  });
+    }, (this.version === 1) ? 10 : 8);
+  }, 6);
 };
 
 //ISO/IEC 23001-7:2011 - 8.2 Track Encryption Box
@@ -1209,13 +1239,15 @@ ISOBox.prototype._boxProcessors['tfra'] = function() {
     this.length_size_of_sample_num = (this.reserved & 0x00000003);
   }
   this._procField('number_of_entry', 'uint', 32);
+  var bytesPerEntry = (this.version === 1 ? 16 : 8) +
+    this.length_size_of_traf_num + this.length_size_of_trun_num + this.length_size_of_sample_num + 3;
   this._procEntries('entries', this.number_of_entry, function(entry) {
     this._procEntryField(entry, 'time', 'uint', (this.version === 1) ? 64 : 32);
     this._procEntryField(entry, 'moof_offset', 'uint', (this.version === 1) ? 64 : 32);
     this._procEntryField(entry, 'traf_number', 'uint', (this.length_size_of_traf_num + 1) * 8);
     this._procEntryField(entry, 'trun_number', 'uint', (this.length_size_of_trun_num + 1) * 8);
     this._procEntryField(entry, 'sample_number', 'uint', (this.length_size_of_sample_num + 1) * 8);
-  });
+  }, bytesPerEntry);
 };
 
 // ISO/IEC 14496-12:2012 - 8.3.2 Track Header Box
@@ -1254,12 +1286,16 @@ ISOBox.prototype._boxProcessors['trun'] = function() {
   this._procField('sample_count', 'uint', 32);
   if (this.flags & 0x1) this._procField('data_offset', 'int', 32);
   if (this.flags & 0x4) this._procField('first_sample_flags', 'uint', 32);
+  var bytesPerSample = 0;
+  for (var flag = 0x100; flag <= 0x800; flag <<= 1) {
+    if (this.flags & flag) bytesPerSample += 4;
+  }
   this._procEntries('samples', this.sample_count, function(sample) {
     if (this.flags & 0x100) this._procEntryField(sample, 'sample_duration', 'uint', 32);
     if (this.flags & 0x200) this._procEntryField(sample, 'sample_size', 'uint', 32);
     if (this.flags & 0x400) this._procEntryField(sample, 'sample_flags', 'uint', 32);
     if (this.flags & 0x800) this._procEntryField(sample, 'sample_composition_time_offset', (this.version === 1) ? 'int' : 'uint',  32);
-  });
+  }, bytesPerSample);
 };
 
 // ISO/IEC 14496-12:2012 - 8.7.2 Data Reference Box

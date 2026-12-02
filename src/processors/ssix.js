@@ -7,6 +7,6 @@ ISOBox.prototype._boxProcessors['ssix'] = function() {
     this._procSubEntries(subsegment, 'ranges', subsegment.ranges_count, function(range) {
       this._procEntryField(range, 'level', 'uint', 8);
       this._procEntryField(range, 'range_size', 'uint', 24);
-    });
-  });
+    }, 4);
+  }, 4);
 };

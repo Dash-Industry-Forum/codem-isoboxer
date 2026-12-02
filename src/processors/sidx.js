@@ -25,5 +25,5 @@ ISOBox.prototype._boxProcessors['sidx'] = function() {
       entry.SAP_type = (entry.sap >> 28) & 0x00000007;
       entry.SAP_delta_time = (entry.sap  & 0x0FFFFFFF);
     }
-  });
+  }, 12);
 };

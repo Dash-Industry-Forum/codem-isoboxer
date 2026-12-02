@@ -10,6 +10,6 @@ ISOBox.prototype._boxProcessors['subs'] = function () {
       this._procEntryField(subsample, 'subsample_priority', 'uint', 8);
       this._procEntryField(subsample, 'discardable', 'uint', 8);
       this._procEntryField(subsample, 'codec_specific_parameters', 'uint', 32);
-    });
-  });
+    }, (this.version === 1) ? 10 : 8);
+  }, 6);
 };

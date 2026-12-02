@@ -7,5 +7,5 @@ ISOBox.prototype._boxProcessors['elst'] = function() {
     this._procEntryField(entry, 'media_time',           'int',  (this.version === 1) ? 64 : 32);
     this._procEntryField(entry, 'media_rate_integer',   'int',  16);
     this._procEntryField(entry, 'media_rate_fraction',  'int',  16);
-  });
+  }, (this.version === 1) ? 20 : 12);
 };
