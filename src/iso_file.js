@@ -1,8 +1,12 @@
-var ISOFile = function(arrayBuffer) {
+var ISOFile = function(arrayBuffer, options) {
   this._cursor = new ISOBoxer.Cursor();
   this.boxes = [];
   if (arrayBuffer) {
     this._raw = new DataView(arrayBuffer);
+  }
+  if (options) {
+    if (typeof options.maxEmptyEntryCount === 'number') this._maxEmptyEntryCount = options.maxEmptyEntryCount;
+    this._skipEmptyEntryCountCheck = options.skipEmptyEntryCountCheck === true;
   }
 };
 
@@ -19,6 +23,7 @@ ISOFile.prototype.fetchAll = function(type, returnEarly) {
 
 ISOFile.prototype.parse = function() {
   this._cursor.offset = 0;
+  this._emptyEntryCount = 0;
   this.boxes = [];
   while (this._cursor.offset < this._raw.byteLength) {
     var box = ISOBox.parse(this);

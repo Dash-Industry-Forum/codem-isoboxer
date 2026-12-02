@@ -1,7 +1,7 @@
 var ISOBoxer = {};
 
-ISOBoxer.parseBuffer = function(arrayBuffer) {
-  return new ISOFile(arrayBuffer).parse();
+ISOBoxer.parseBuffer = function(arrayBuffer, options) {
+  return new ISOFile(arrayBuffer, options).parse();
 };
 
 ISOBoxer.addBoxProcessor = function(type, parser) {

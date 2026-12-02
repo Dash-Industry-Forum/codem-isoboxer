@@ -128,6 +128,14 @@ Basic support for incomplete buffers is also available. Boxes and containers tha
 will be marked with an `_incomplete` property. You can simply add new data to the `ArrayBuffer` when it becomes available and
 re-parse the buffer.
 
+Parsing throws if a box declares more entries than it can hold. Samples in a `trun` box without per-sample fields take no
+space in the box, so their total is limited to the size of the buffer in bytes. If you parse a `moof` box without its `mdat`
+you may need to raise this limit:
+
+    var parsedFile = ISOBoxer.parseBuffer(arrayBuffer, { maxEmptyEntryCount: 1000000 });
+
+It can also be turned off with `skipEmptyEntryCountCheck: true`, which you should only do for trusted data.
+
 ### NodeJS
 
 Does it work in NodeJS? Well, it's really meant to be run in a web browser, but since Node supports most features it shouldn't be

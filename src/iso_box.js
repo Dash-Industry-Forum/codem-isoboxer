@@ -60,9 +60,31 @@ ISOBox.prototype._procFullBox = function() {
   this._procField('flags', 'uint', 24);
 };
 
-ISOBox.prototype._procEntries = function(name, length, fn) {
+// Guard against bogus entry counts. Entries without data (bytesPerEntry 0) can't be checked against the box size,
+// so they share a file wide limit instead.
+ISOBox.prototype._checkEntryCount = function(name, length, bytesPerEntry) {
+  var root = this._root;
+  var remaining = this._raw.byteLength - (this._cursor.offset - this._offset);
+  var limit;
+
+  if (bytesPerEntry > 0) {
+    limit = Math.floor(remaining / bytesPerEntry);
+  } else {
+    if (root._skipEmptyEntryCountCheck) return;
+    limit = root._maxEmptyEntryCount >= 0 ? root._maxEmptyEntryCount : this._raw.buffer.byteLength;
+    limit -= root._emptyEntryCount;
+    root._emptyEntryCount += length;
+  }
+
+  if (length > limit) {
+    throw new Error('Too many entries for \'' + name + '\' in \'' + this.type + '\' box: ' + length);
+  }
+};
+
+ISOBox.prototype._procEntries = function(name, length, fn, bytesPerEntry) {
   var i;
   if (this._parsing) {
+    this._checkEntryCount(name, length, bytesPerEntry);
     this[name] = [];
     for (i = 0; i < length; i++) {
       this[name].push({});
@@ -78,9 +100,10 @@ ISOBox.prototype._procEntries = function(name, length, fn) {
   // @endif
 };
 
-ISOBox.prototype._procSubEntries = function(entry, name, length, fn) {
+ISOBox.prototype._procSubEntries = function(entry, name, length, fn, bytesPerEntry) {
   var i;
   if (this._parsing) {
+    this._checkEntryCount(name, length, bytesPerEntry);
     entry[name] = [];
     for (i = 0; i < length; i++) {
       entry[name].push({});
@@ -110,6 +133,8 @@ ISOBox.prototype._procEntryField = function (entry, name, type, size) {
 ISOBox.prototype._procSubBoxes = function(name, length) {
   var i;
   if (this._parsing) {
+    // a box header is at least 8 bytes
+    this._checkEntryCount(name, length, 8);
     this[name] = [];
     for (i = 0; i < length; i++) {
       this[name].push(ISOBox.parse(this));

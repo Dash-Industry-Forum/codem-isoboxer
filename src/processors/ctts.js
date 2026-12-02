@@ -5,5 +5,5 @@ ISOBox.prototype._boxProcessors['ctts'] = function() {
   this._procEntries('entries', this.entry_count, function(entry) {
     this._procEntryField(entry, 'sample_count', 'uint', 32);
     this._procEntryField(entry, 'sample_offset', (this.version === 1) ? 'int' : 'uint', 32);
-  });
+  }, 8);
 };
